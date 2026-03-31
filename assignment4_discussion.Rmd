@@ -1,0 +1,50 @@
+---
+title: "ES7023 Assignment 4: Cross-Validation"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_knit$set(root.dir = dirname(knitr::current_input(dir = TRUE)))
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.align = "center")
+source("code.R")
+```
+
+## Problem 1: Data Exploration
+
+The dataset contains 730 daily observations of four variables: PM2.5 concentration (the response), average temperature (T), maximum temperature (TM), and relative humidity (H). Distributions (Figs 1 and 2) reveal that PM2.5 is strongly right-skewed, with most values clustered below 150 µg/m³ but a long tail of extreme pollution episodes reaching above 400 µg/m³. Temperature variables are roughly symmetric, while humidity shows a mild right skew.
+
+The boxplots (Fig 3) confirm PM2.5 has the most outliers relative to its spread. The scatter plots and pairwise matrix (Figs 4 and 5) show that both temperature variables have a moderate negative relationship with PM2.5 (r = -0.63 and -0.57 respectively), consistent with cooler, calmer winter conditions driving higher particulate buildup. Humidity has a weak positive association (r = 0.18). T and TM are very highly correlated (r = 0.97), which introduces some multicollinearity in the regression, but both are retained as specified by the assignment.
+
+The correlation matrix (Fig 6) summarises these patterns numerically.
+
+## Problem 2: K-Fold Cross-Validation
+
+```{r cv-table, echo=FALSE}
+cv_summary <- data.frame(
+  K          = c(5, 10),
+  Mean_Train = c(mean(results5[,1]),  mean(results10[,1])),
+  SD_Train   = c(sd(results5[,1]),    sd(results10[,1])),
+  Mean_Test  = c(mean(results5[,2]),  mean(results10[,2])),
+  SD_Test    = c(sd(results5[,2]),    sd(results10[,2]))
+)
+
+knitr::kable(cv_summary, digits = 4,
+             col.names = c("K", "Mean Train RMSE", "SD Train", "Mean Test RMSE", "SD Test"),
+             caption = "K-fold CV results for the full three-predictor model")
+```
+
+Test error is slightly higher than training error for both K = 5 and K = 10 (mean RMSE around 62.5 vs 62.1), as expected. The model is fit on training folds and evaluated on held-out data, so some generalisation gap is normal.
+
+One important improvement over a naive implementation: rows are shuffled before fold assignment inside `cv.err`. Delhi AQI data has strong seasonal structure -- winter months have substantially higher PM2.5. Without shuffling, sequential fold assignment means each test fold covers a narrow seasonal window rather than a representative slice of the full year. Shuffling corrects this and gives more reliable CV estimates.
+
+On variance, K = 5 produces lower test RMSE standard deviation than K = 10 (4.97 vs 6.36). Textbook intuition says K = 10 should be more stable because the training set is larger, but that assumes each fold is of similar difficulty. With K = 10, each test set is only around 73 observations, so a single fold that happens to land on a cluster of extreme pollution events can swing the RMSE considerably. With K = 5, each test set is around 146 observations and averages out those extremes. This is a useful reminder that K = 10 is not universally better; the right choice depends on dataset structure.
+
+## Problem 3: Effect of Noise Predictors
+
+Adding noise variables x4, x5, x6 (standard normal, no relationship with PM2.5) allows us to observe how CV behaves as model complexity increases beyond the true signal.
+
+As shown in Fig 7, training error decreases steadily as predictors are added. CV test error, by contrast, stabilises after the three meaningful predictors are included: mean test RMSE is 62.5 at p = 3 and only reaches 62.7 at p = 6, a difference of less than 0.2 RMSE units across three added noise variables. The noise predictors contribute almost nothing.
+
+This is consistent with theory but the effect is notably mild. Linear regression is a low-variance model and does not overfit aggressively on irrelevant predictors the way a more flexible method would. Noise coefficients are estimated close to zero and contribute little to out-of-sample predictions. A decision tree or high-degree polynomial would show a much sharper upturn in test error at the noise boundary.
+
+Test error remains consistently above training error across all model sizes, confirming the CV procedure is capturing generalisation error rather than in-sample fit.
